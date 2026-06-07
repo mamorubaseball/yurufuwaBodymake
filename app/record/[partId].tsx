@@ -5,7 +5,7 @@ import { getExercisesByPart, addExercise, Exercise } from '../../services/db';
 
 export default function SelectExercise() {
     const router = useRouter();
-    const { partId } = useLocalSearchParams();
+    const { partId, date } = useLocalSearchParams<{ partId: string; date?: string }>();
     const [exercises, setExercises] = useState<Exercise[]>([]);
     const [isModalVisible, setModalVisible] = useState(false);
     const [newExerciseName, setNewExerciseName] = useState('');
@@ -63,7 +63,10 @@ export default function SelectExercise() {
                     {exercises.map((ex) => (
                         <View key={ex.id} className="bg-white/70 rounded-2xl border border-white/20 mb-3 shadow-sm flex-row overflow-hidden">
                             <TouchableOpacity
-                                onPress={() => router.push(`/record/entry/${ex.id}`)}
+                                onPress={() => router.push({
+                                    pathname: `/record/entry/${ex.id}`,
+                                    params: { date }
+                                })}
                                 className="flex-1 p-4 flex-row justify-between items-center"
                             >
                                 <Text className="text-lg text-text">{ex.name}</Text>

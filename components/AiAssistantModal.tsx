@@ -12,7 +12,6 @@ import {
     Dimensions
 } from 'react-native';
 import { Ionicons, Feather } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { askAiChan, ChatMessage } from '../services/ai';
 
@@ -81,27 +80,21 @@ export default function AiAssistantModal({ visible, onClose }: Props) {
             transparent={true}
             onRequestClose={onClose}
         >
-            <View className="flex-1 bg-black/30 justify-end">
-                {/* Backdrop Blur */}
-                {Platform.OS === 'ios' ? (
-                    <BlurView intensity={25} tint="dark" className="absolute inset-0" />
-                ) : (
-                    <View className="absolute inset-0 bg-black/20" />
-                )}
-
+            <View className="flex-1 bg-black/40 justify-end" style={{ flex: 1, justifyContent: 'flex-end' }}>
                 {/* Modal Container Wrapper with Pastel Gradient */}
                 <KeyboardAvoidingView
                     behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     className="w-full h-[88%] rounded-t-[32px] overflow-hidden shadow-2xl"
+                    style={{ width: '100%', height: '88%', borderTopLeftRadius: 32, borderTopRightRadius: 32, overflow: 'hidden' }}
                 >
                     <LinearGradient
-                        colors={['rgba(255, 255, 255, 0.82)', 'rgba(238, 242, 255, 0.72)', 'rgba(253, 244, 245, 0.82)']}
+                        colors={['rgba(255, 255, 255, 0.95)', 'rgba(238, 242, 255, 0.92)', 'rgba(253, 244, 245, 0.95)']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        className="flex-1"
+                        style={{ flex: 1 }}
                     >
-                        {/* iOS Frosted Glass Overlay */}
-                        <BlurView intensity={70} tint="light" className="flex-1">
+                        {/* iOS Frosted Glass Overlay - Replaced BlurView with View */}
+                        <View className="flex-1" style={{ flex: 1 }}>
                             
                             {/* Drag Indicator */}
                             <View className="items-center pt-2">
@@ -257,7 +250,7 @@ export default function AiAssistantModal({ visible, onClose }: Props) {
                                 </Text>
                             </View>
 
-                        </BlurView>
+                        </View>
                     </LinearGradient>
                 </KeyboardAvoidingView>
             </View>

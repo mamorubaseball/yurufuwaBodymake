@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, isSameDay, addMonths, subMonths } from 'date-fns';
 import { ja } from 'date-fns/locale';
-import { getMonthlyActivity, MonthlyRecord, initDB, seedDebugData } from '../services/db';
+import { getMonthlyActivity, MonthlyRecord, seedDebugData } from '../services/db';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -17,11 +17,7 @@ export default function CalendarGrid({ selectedDate, onSelectDate, compact = fal
     const [records, setRecords] = useState<MonthlyRecord[]>([]);
 
     useEffect(() => {
-        // Init DB once (in reality should be in root, but here is safe for now)
-        initDB().then(async () => {
-            // await seedDebugData(); // Removed seed
-            fetchData();
-        });
+        fetchData();
     }, [currentDate]);
 
     const fetchData = async () => {

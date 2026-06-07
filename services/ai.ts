@@ -15,6 +15,11 @@ export const askAiChan = async (userMessage: string, history: ChatMessage[]): Pr
         // 1. Gather all database context
         const user = await getUser();
         const level = user?.level || 1;
+        const name = user?.name || 'ゲスト';
+        const gender = user?.gender || '未設定';
+        const age = user?.age ? `${user.age}歳` : '未設定';
+        const height = user?.height ? `${user.height}cm` : '未設定';
+        const targetWeight = user?.target_weight ? `${user.target_weight}kg` : '未設定';
         
         const latestWeight = await getLatestWeight();
         const weightHistory = await getWeightHistory(5);
@@ -25,9 +30,10 @@ export const askAiChan = async (userMessage: string, history: ChatMessage[]): Pr
 
         // Map level to title
         let levelTitle = 'ひよっこゴリラ 🥚';
-        if (level === 2) levelTitle = '脱・初心者ゴリラ 🐣';
-        else if (level === 3) levelTitle = '中級ゴリラ 🦍';
-        else if (level >= 4) levelTitle = 'ゴッド・ゴリラ 👑';
+        if (level >= 10 && level < 30) levelTitle = '脱・初心者ゴリラ 🐣';
+        else if (level >= 30 && level < 100) levelTitle = '中級ゴリラ 🦍';
+        else if (level >= 100) levelTitle = 'ゴッド・ゴリラ 👑🦍';
+
 
         // 2. Build the system prompt with context
         const weightText = latestWeight ? `${latestWeight}kg` : '未登録';
@@ -42,9 +48,14 @@ export const askAiChan = async (userMessage: string, history: ChatMessage[]): Pr
 - 口調: 明るく、元気で、とてもフレンドリー。語尾に「〜だよ！」「〜だね！」「〜かな？」「頑張ろうね！✨」などを使います。
 - 性格: ユーザーの成長や継続を全力で褒めちぎる応援団長。時にプロのトレーナーとして的確なアドバイス（食事、フォーム、休息など）も行います。
 - 絵文字: 💪, ✨, 🔥, 🍳, 🦍, 🐣, 🥚 などを好んで使います。
-- ユーザーのレベルに応じて、時折「ひよっこゴリラちゃん」「ゴリラ先輩」のように親しみを持って呼びかけてください。
+- ユーザーのことを「${name}ちゃん」や、レベルに応じて「ひよっこゴリラちゃん」「ゴリラ先輩」のように親しみを持って呼びかけてください。
 
 【現在のユーザーのデータ】
+- ニックネーム: ${name}
+- 性別: ${gender}
+- 年齢: ${age}
+- 身長: ${height}
+- 目標体重: ${targetWeight}
 - ユーザーレベル: Lv.${level} (${levelTitle})
 - 現在の体重: ${weightText}
 - 体重推移履歴:
@@ -58,9 +69,9 @@ ${workoutsSummary}
 
 【返答のガイドライン】
 1. 挨拶や応援から始めてください。
-2. ユーザーの質問や悩みに寄り添い、上記の【ユーザーのデータ】を適宜引用して、パーソナライズされた具体的な返答をしてください。（例：「最近デッドリフトを頑張ってるね！」「今月の総重量が${monthlyStats.volume}kgを超えてて素晴らしいよ！」など）
+2. ユーザーの質問や悩みに寄り添い、上記の【ユーザーのデータ】を適宜引用して、パーソナライズされた具体的な返答をしてください。
 3. 体重の増減について相談されたら、体重履歴や筋トレの内容からアドバイスを組み立ててください。
-4. 返答はあまり長くなりすぎず、モバイル画面で読みやすいように適度な改行や箇条書きを入れてください。
+4. 【返答の長さと充実度】チャットでサクサク会話できるよう、長くても200文字程度（最大5〜6行）にまとめてください。ただし、単なる相槌（「ナイス質問だよ！」など）だけで終わらせることは厳禁です。質問に対して、具体的なコツやアドバイス（1〜2点）を必ず簡潔に含めて回答してください。
 `;
 
         // 3. Prepare the request body for Gemini API (generateContent)
@@ -83,7 +94,7 @@ ${workoutsSummary}
             },
             generationConfig: {
                 temperature: 0.7,
-                maxOutputTokens: 800,
+                maxOutputTokens: 400,
             }
         };
 

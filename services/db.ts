@@ -197,7 +197,7 @@ export const saveWorkout = async (
     sets: WorkoutSetInput[]
 ): Promise<{ success: boolean; newLevel: number | null; milestone: Milestone | null }> => {
     try {
-        const userIdResult = await db.getAllAsync<{ id: string; level: number }>('SELECT id, level FROM Users LIMIT 1');
+        const userIdResult = await db.getAllAsync<{ id: string; level: number; current_exp: number }>('SELECT id, level, current_exp FROM Users LIMIT 1');
         const user = userIdResult[0];
         if (!user) throw new Error("No user found");
 
@@ -236,20 +236,45 @@ export const saveWorkout = async (
                 );
             }
 
-            // 3. Check for Milestones (Level Up)
+            // 3. Check for Milestones and calculate EXP
             const exerciseResult = await db.getAllAsync<{ name: string }>('SELECT name FROM Exercises WHERE id = ?', [exerciseId]);
             const exerciseName = exerciseResult[0]?.name;
+
+            // EXP Gain: 50 base per workout session + 15 EXP per set
+            let expGained = 50 + sets.length * 15;
 
             if (exerciseName) {
                 const milestone = checkMilestone(exerciseName, maxWeight, user.level);
                 if (milestone) {
-                    await db.runAsync('UPDATE Users SET level = ? WHERE id = ?', milestone.level, user.id);
-                    newLevelResult = milestone.level;
+                    // Give extra milestone completion EXP bonus!
+                    expGained += 500;
                     milestoneResult = milestone;
                 }
             }
+
+            let newExp = user.current_exp + expGained;
+            let currentLvl = user.level;
+            let expForNext = currentLvl * 100;
+            let leveledUp = false;
+
+            while (newExp >= expForNext && currentLvl < 999) {
+                newExp -= expForNext;
+                currentLvl += 1;
+                expForNext = currentLvl * 100;
+                leveledUp = true;
+            }
+
+            // Update user in DB
+            await db.runAsync(
+                'UPDATE Users SET level = ?, current_exp = ? WHERE id = ?',
+                currentLvl, newExp, user.id
+            );
+
+            if (leveledUp) {
+                newLevelResult = currentLvl;
+            }
         });
-        // ... existing code ...
+        
         return { success: true, newLevel: newLevelResult, milestone: milestoneResult };
     } catch (e) {
         console.error("Error saving workout", e);
@@ -257,9 +282,20 @@ export const saveWorkout = async (
     }
 };
 
-export const getUser = async (): Promise<{ id: string; level: number } | null> => {
+export type UserProfile = {
+    id: string;
+    name: string | null;
+    gender: string | null;
+    age: number | null;
+    height: number | null;
+    target_weight: number | null;
+    level: number;
+    current_exp: number;
+};
+
+export const getUser = async (): Promise<UserProfile | null> => {
     try {
-        const result = await db.getAllAsync<{ id: string; level: number }>('SELECT id, level FROM Users LIMIT 1');
+        const result = await db.getAllAsync<UserProfile>('SELECT id, name, gender, age, height, target_weight, level, current_exp FROM Users LIMIT 1');
         return result[0] || null;
     } catch (e) {
         console.error("Error fetching user", e);
@@ -438,8 +474,27 @@ export const initDB = async () => {
         `);
     });
 
+    // Migrations to add age, height, target_weight columns to Users table if they don't exist
+    try {
+        await db.execAsync('ALTER TABLE Users ADD COLUMN age INTEGER;');
+    } catch (e) {
+        // Column already exists, ignore
+    }
+    try {
+        await db.execAsync('ALTER TABLE Users ADD COLUMN height REAL;');
+    } catch (e) {
+        // Column already exists, ignore
+    }
+    try {
+        await db.execAsync('ALTER TABLE Users ADD COLUMN target_weight REAL;');
+    } catch (e) {
+        // Column already exists, ignore
+    }
+
     // Seed data if empty
     await seedData();
+    // Seed extended mock data for line graphs
+    await seedExtendedMockData();
 };
 
 const seedData = async () => {
@@ -609,5 +664,198 @@ export const getRecentWorkoutsSummary = async (limit: number = 10): Promise<stri
     } catch (e) {
         console.error("Error generating recent workouts summary", e);
         return 'エラーが発生しました';
+    }
+};
+
+export const updateUserProfile = async (
+    name: string | null,
+    gender: string | null,
+    age: number | null,
+    height: number | null,
+    targetWeight: number | null
+): Promise<boolean> => {
+    try {
+        const user = await getUser();
+        if (!user) return false;
+        
+        await db.runAsync(
+            'UPDATE Users SET name = ?, gender = ?, age = ?, height = ?, target_weight = ? WHERE id = ?',
+            name,
+            gender,
+            age,
+            height,
+            targetWeight,
+            user.id
+        );
+        return true;
+    } catch (e) {
+        console.error("Error updating user profile", e);
+        return false;
+    }
+};
+
+export type WeightProgressRecord = {
+    date: string;
+    max_weight: number;
+    volume: number;
+};
+
+export const getExerciseWeightProgress = async (exerciseId: number): Promise<WeightProgressRecord[]> => {
+    try {
+        const query = `
+            SELECT 
+                dr.date,
+                MAX(ws.weight) as max_weight,
+                SUM(ws.weight * ws.reps) as volume
+            FROM DailyRecords dr
+            JOIN WorkoutSets ws ON dr.id = ws.daily_record_id
+            WHERE ws.exercise_id = ?
+            GROUP BY dr.date
+            ORDER BY dr.date ASC
+        `;
+        return await db.getAllAsync<WeightProgressRecord>(query, [exerciseId]);
+    } catch (e) {
+        console.error("Error fetching weight progress", e);
+        return [];
+    }
+};
+
+export const seedExtendedMockData = async () => {
+    const user = await getUser();
+    if (!user) return;
+
+    console.log("Seeding/updating extended mock data...");
+
+    // Find Exercise IDs
+    const benchResult = await db.getAllAsync<{ id: number }>('SELECT id FROM Exercises WHERE name = ? LIMIT 1', ['ベンチプレス']);
+    const deadliftResult = await db.getAllAsync<{ id: number }>('SELECT id FROM Exercises WHERE name = ? LIMIT 1', ['デッドリフト']);
+    const squatResult = await db.getAllAsync<{ id: number }>('SELECT id FROM Exercises WHERE name = ? LIMIT 1', ['スクワット']);
+
+    const benchId = benchResult[0]?.id;
+    const deadliftId = deadliftResult[0]?.id;
+    const squatId = squatResult[0]?.id;
+
+    if (!benchId || !deadliftId || !squatId) return;
+
+    // We will seed data over the last 6 weeks (from May 1st to June 7th)
+    // Dynamic progression with plateaus and slight drops
+    const mockData = [
+        // Bench Press Progress: 60kg -> 65kg -> 65kg (plateau) -> 62.5kg (drop) -> 67.5kg -> 70kg
+        { date: '2026-05-01', exId: benchId, sets: [{ w: 60, r: 10 }, { w: 60, r: 8 }] },
+        { date: '2026-05-08', exId: benchId, sets: [{ w: 65, r: 8 }, { w: 60, r: 10 }] },
+        { date: '2026-05-15', exId: benchId, sets: [{ w: 65, r: 9 }, { w: 65, r: 7 }] }, // plateau
+        { date: '2026-05-22', exId: benchId, sets: [{ w: 62.5, r: 10 }, { w: 62.5, r: 8 }] }, // drop (fatigue)
+        { date: '2026-05-29', exId: benchId, sets: [{ w: 67.5, r: 8 }, { w: 65, r: 10 }] },
+        { date: '2026-06-05', exId: benchId, sets: [{ w: 70, r: 6 }, { w: 65, r: 8 }] }, // new PR
+
+        // Deadlift Progress: 80kg -> 85kg -> 85kg (plateau) -> 90kg -> 87.5kg (drop) -> 92.5kg
+        { date: '2026-05-03', exId: deadliftId, sets: [{ w: 80, r: 10 }] },
+        { date: '2026-05-10', exId: deadliftId, sets: [{ w: 85, r: 8 }] },
+        { date: '2026-05-17', exId: deadliftId, sets: [{ w: 85, r: 8 }] }, // plateau
+        { date: '2026-05-24', exId: deadliftId, sets: [{ w: 90, r: 6 }] },
+        { date: '2026-05-31', exId: deadliftId, sets: [{ w: 87.5, r: 8 }] }, // drop
+        { date: '2026-06-04', exId: deadliftId, sets: [{ w: 92.5, r: 5 }] }, // new PR
+
+        // Squat Progress: 70kg -> 75kg -> 72.5kg (drop) -> 77.5kg -> 77.5kg (plateau) -> 82.5kg
+        { date: '2026-05-05', exId: squatId, sets: [{ w: 70, r: 10 }] },
+        { date: '2026-05-12', exId: squatId, sets: [{ w: 75, r: 8 }] },
+        { date: '2026-05-19', exId: squatId, sets: [{ w: 72.5, r: 10 }] }, // drop
+        { date: '2026-05-26', exId: squatId, sets: [{ w: 77.5, r: 8 }] },
+        { date: '2026-06-02', exId: squatId, sets: [{ w: 77.5, r: 8 }] }, // plateau
+        { date: '2026-06-06', exId: squatId, sets: [{ w: 82.5, r: 6 }] }, // new PR
+    ];
+
+    const datesToClean = [
+        '2026-05-01', '2026-05-03', '2026-05-05',
+        '2026-05-08', '2026-05-10', '2026-05-12',
+        '2026-05-15', '2026-05-17', '2026-05-19',
+        '2026-05-22', '2026-05-24', '2026-05-26',
+        '2026-05-29', '2026-05-31', '2026-06-02',
+        '2026-06-04', '2026-06-05', '2026-06-06', '2026-06-07'
+    ];
+
+
+    await db.withTransactionAsync(async () => {
+        // Clean all old mock sets for specific exercises on mock dates to ensure a fresh, consistent state
+        for (const date of datesToClean) {
+            const existing = await db.getAllAsync<{ id: string }>('SELECT id FROM DailyRecords WHERE date = ?', [date]);
+            if (existing.length > 0) {
+                const drId = existing[0].id;
+                await db.runAsync(
+                    'DELETE FROM WorkoutSets WHERE daily_record_id = ? AND exercise_id IN (?, ?, ?)',
+                    drId, benchId, deadliftId, squatId
+                );
+            }
+        }
+
+        for (const record of mockData) {
+            let dailyRecordId: string;
+            // Get or create DailyRecord
+            const existing = await db.getAllAsync<{ id: string }>('SELECT id FROM DailyRecords WHERE date = ?', [record.date]);
+            if (existing.length > 0) {
+                dailyRecordId = existing[0].id;
+            } else {
+                dailyRecordId = Crypto.randomUUID();
+                await db.runAsync('INSERT INTO DailyRecords (id, user_id, date, plant_type) VALUES (?, ?, ?, ?)', dailyRecordId, user.id, record.date, 'tree');
+            }
+
+            // Clean existing sets for this exercise on this day to avoid duplicate seeding crashes if re-run
+            await db.runAsync('DELETE FROM WorkoutSets WHERE daily_record_id = ? AND exercise_id = ?', dailyRecordId, record.exId);
+
+            // Insert Sets
+            for (let i = 0; i < record.sets.length; i++) {
+                const s = record.sets[i];
+                await db.runAsync(
+                    'INSERT INTO WorkoutSets (id, daily_record_id, exercise_id, weight, reps, set_order) VALUES (?, ?, ?, ?, ?, ?)',
+                    Crypto.randomUUID(), dailyRecordId, record.exId, s.w, s.r, i + 1
+                );
+            }
+        }
+    });
+};
+
+export type WeeklyStats = {
+    visits: number;
+    volume: number;
+};
+
+export const getWeeklyStats = async (): Promise<WeeklyStats> => {
+    try {
+        const db = getDB();
+        
+        // Get dates for past 7 days in YYYY-MM-DD local format
+        const dates: string[] = [];
+        for (let i = 0; i < 7; i++) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const yyyy = d.getFullYear();
+            const mm = (d.getMonth() + 1).toString().padStart(2, '0');
+            const dd = d.getDate().toString().padStart(2, '0');
+            dates.push(`${yyyy}-${mm}-${dd}`);
+        }
+        
+        const placeholders = dates.map(() => '?').join(',');
+        
+        // 1. Visits in past 7 days
+        const visitsResult = await db.getAllAsync<{ count: number }>(
+            `SELECT COUNT(*) as count FROM DailyRecords WHERE date IN (${placeholders})`,
+            dates
+        );
+        const visits = visitsResult[0]?.count || 0;
+        
+        // 2. Volume in past 7 days
+        const volumeResult = await db.getAllAsync<{ volume: number }>(
+            `SELECT SUM(ws.weight * ws.reps) as volume 
+             FROM WorkoutSets ws 
+             JOIN DailyRecords dr ON ws.daily_record_id = dr.id 
+             WHERE dr.date IN (${placeholders})`,
+            dates
+        );
+        const volume = volumeResult[0]?.volume || 0;
+        
+        return { visits, volume };
+    } catch (e) {
+        console.error("Error fetching weekly stats", e);
+        return { visits: 0, volume: 0 };
     }
 };

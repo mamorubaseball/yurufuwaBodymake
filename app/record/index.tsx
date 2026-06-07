@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, SafeAreaView, TouchableOpacity, ScrollView } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { getBodyParts, BodyPart } from '../../services/db';
 
 export default function SelectBodyPart() {
     const router = useRouter();
+    const { date } = useLocalSearchParams<{ date?: string }>();
     const [parts, setParts] = useState<BodyPart[]>([]);
 
     useEffect(() => {
@@ -42,7 +43,10 @@ export default function SelectBodyPart() {
                         {parts.map((part) => (
                             <TouchableOpacity
                                 key={part.id}
-                                onPress={() => router.push(`/record/${part.id}`)}
+                                onPress={() => router.push({
+                                    pathname: `/record/${part.id}`,
+                                    params: { date }
+                                })}
                                 className="w-[48%] aspect-[1.5] bg-white/70 rounded-2xl border border-white/20 mb-4 justify-center items-center shadow-sm"
                             >
                                 <Text className="text-lg font-bold text-text">{part.name}</Text>

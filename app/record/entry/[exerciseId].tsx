@@ -3,6 +3,7 @@ import { View, Text, SafeAreaView, TouchableOpacity, TextInput, ScrollView, Aler
 import { useRouter, useLocalSearchParams, useNavigation } from 'expo-router';
 import { getExerciseById, saveWorkout, Exercise, getExerciseHistory, getTodayExerciseSets } from '../../../services/db';
 import { format } from 'date-fns';
+import { Feather } from '@expo/vector-icons';
 import LevelUpModal from '../../../components/LevelUpModal';
 import { Milestone } from '../../../services/milestones';
 
@@ -14,7 +15,7 @@ const guideImage = require('../../../assets/guide_benchpress.jpg');
 export default function RecordEntry() {
     const router = useRouter();
     const navigation = useNavigation();
-    const { exerciseId } = useLocalSearchParams();
+    const { exerciseId, date } = useLocalSearchParams<{ exerciseId: string; date?: string }>();
 
     const [exercise, setExercise] = useState<Exercise | null>(null);
     const [history, setHistory] = useState<{ date: string; sets: { weight: number; reps: number }[] }[]>([]);
@@ -66,15 +67,20 @@ export default function RecordEntry() {
 
             setIsSaving(true);
             try {
-                const date = format(new Date(), 'yyyy-MM-dd');
-                const result = await saveWorkout(date, Number(exerciseId), validSets);
+                const targetDate = (typeof date === 'string' && date) ? date : format(new Date(), 'yyyy-MM-dd');
+                const result = await saveWorkout(targetDate, Number(exerciseId), validSets);
 
-                if (result.success && result.newLevel && result.milestone) {
+                if (result.success && result.newLevel) {
                     // Level Up! Show modal
-                    setReachedMilestone(result.milestone);
+                    const milestoneToShow = result.milestone || {
+                        level: result.newLevel,
+                        title: `Lv.${result.newLevel} 到達！`,
+                        description: `あなたのレベルが ${result.newLevel} にアップしました！鍛え抜かれたボディへ一歩近づいたね！💪✨`,
+                        percentileText: '',
+                        conditions: []
+                    };
+                    setReachedMilestone(milestoneToShow);
                     setIsLevelUpVisible(true);
-                    // Do NOT dispatch navigation action yet. Wait for user to close modal.
-                    // Meaning we essentially cancelled the back action.
                     setIsSaving(false);
                 } else {
                     // Normal save, proceed with back
@@ -102,19 +108,20 @@ export default function RecordEntry() {
         const exData = await getExerciseById(id);
         setExercise(exData);
 
-        // 1. Check if we already have data for today
-        const today = format(new Date(), 'yyyy-MM-dd');
-        const todaySets = await getTodayExerciseSets(today, id);
+        // Always load history so it's available for copying even if today's sets exist
+        const histData = await getExerciseHistory(id, 1);
+        setHistory(histData);
 
-        if (todaySets.length > 0) {
-            const loaded = todaySets.map(s => ({ weight: s.weight.toString(), reps: s.reps.toString() }));
+        // 1. Check if we already have data for this target date
+        const targetDate = (typeof date === 'string' && date) ? date : format(new Date(), 'yyyy-MM-dd');
+        const existingSets = await getTodayExerciseSets(targetDate, id);
+
+        if (existingSets.length > 0) {
+            const loaded = existingSets.map(s => ({ weight: s.weight.toString(), reps: s.reps.toString() }));
             setSets(loaded);
             setsRef.current = loaded; // Update ref immediately to avoid race condition on immediate back
         } else {
-            // 2. If no data today, load history and pre-fill from last time
-            const histData = await getExerciseHistory(id, 1);
-            setHistory(histData);
-
+            // 2. If no data today, pre-fill from last time
             if (histData.length > 0) {
                 const lastWorkout = histData[0];
                 const prefilledSets = lastWorkout.sets.map(s => ({
@@ -124,6 +131,19 @@ export default function RecordEntry() {
                 setSets(prefilledSets);
                 setsRef.current = prefilledSets;
             }
+        }
+    };
+
+    const copyPreviousRecord = () => {
+        if (history.length > 0) {
+            const lastWorkout = history[0];
+            const prefilledSets = lastWorkout.sets.map(s => ({
+                weight: s.weight.toString(),
+                reps: s.reps.toString()
+            }));
+            setSets(prefilledSets);
+            setsRef.current = prefilledSets;
+            Alert.alert('引き継ぎ', '前回の記録（重量・セット数）をコピーしました！✨');
         }
     };
 
@@ -219,9 +239,18 @@ export default function RecordEntry() {
                         {/* ...existing history code... */}
                         {history.length > 0 && (
                             <View className="mb-6 bg-white/50 p-4 rounded-xl border border-white/40">
-                                <View className="flex-row justify-between items-center mb-2">
-                                    <Text className="text-sm font-bold text-text">前回の記録</Text>
-                                    <Text className="text-xs text-text-light">{history[0].date}</Text>
+                                <View className="flex-row justify-between items-center mb-3">
+                                    <View className="flex-row items-center">
+                                        <Text className="text-sm font-bold text-text mr-2">前回の記録</Text>
+                                        <Text className="text-xs text-text-light">{history[0].date}</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        onPress={copyPreviousRecord}
+                                        className="bg-primary/10 px-3 py-1.5 rounded-lg border border-primary/20 flex-row items-center active:scale-95"
+                                    >
+                                        <Feather name="copy" size={12} color="#2C7A7B" style={{ marginRight: 4 }} />
+                                        <Text className="text-[10px] text-primary font-bold">前回の記録を引き継ぐ</Text>
+                                    </TouchableOpacity>
                                 </View>
                                 <View className="flex-row flex-wrap gap-2">
                                     {history[0].sets.map((s, i) => (

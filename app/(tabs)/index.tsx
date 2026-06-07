@@ -1,10 +1,11 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { format } from 'date-fns';
 import { ja } from 'date-fns/locale';
 import { StatusBar } from 'expo-status-bar';
+import { Feather } from '@expo/vector-icons';
 import CalendarGrid from '../../components/CalendarGrid';
 import DailyWorkoutSummary from '../../components/DailyWorkoutSummary';
 import CharacterInfoCard from '../../components/CharacterInfoCard';
@@ -13,11 +14,6 @@ export default function Home() {
     const router = useRouter();
     const [selectedDate, setSelectedDate] = useState(new Date());
 
-    useFocusEffect(
-        useCallback(() => {
-            // Nothing specific needed on focus for now as components handle their own data fetching
-        }, [])
-    );
 
     return (
         <View className="flex-1 bg-base relative">
@@ -28,6 +24,19 @@ export default function Home() {
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={{ paddingBottom: 100 }}
                 >
+                    {/* Header with Settings Button */}
+                    <View className="flex-row justify-between items-center mb-6 px-1">
+                        <View>
+                            <Text className="text-2xl font-bold text-text">ゆるふわボディ</Text>
+                            <Text className="text-text-light text-xs mt-0.5">毎日の記録とキャラ育成</Text>
+                        </View>
+                        <TouchableOpacity
+                            onPress={() => router.push('/settings')}
+                            className="w-10 h-10 bg-white rounded-full shadow-sm items-center justify-center border border-neutral-100 active:scale-95"
+                        >
+                            <Feather name="settings" size={18} color="#4A5568" />
+                        </TouchableOpacity>
+                    </View>
 
                     {/* Top Section: Split View (Calendar & Character) */}
                     <View className="flex-row mb-8 items-stretch">
@@ -42,10 +51,24 @@ export default function Home() {
                             </View>
 
                             <TouchableOpacity
-                                onPress={() => router.push('/record')}
+                                onPress={() => {
+                                    const dateStr = format(selectedDate, 'yyyy-MM-dd');
+                                    router.push({
+                                        pathname: '/record',
+                                        params: { date: dateStr }
+                                    });
+                                }}
                                 className="bg-primary py-4 rounded-2xl shadow-lg shadow-primary/30 flex-row justify-center items-center active:bg-primary-dark"
                             >
-                                <Text className="text-white text-base font-bold">＋ 今日の記録</Text>
+                                <Text className="text-white text-base font-bold">
+                                    {(() => {
+                                        const today = new Date();
+                                        const isToday = selectedDate.getDate() === today.getDate() &&
+                                            selectedDate.getMonth() === today.getMonth() &&
+                                            selectedDate.getFullYear() === today.getFullYear();
+                                        return isToday ? '＋ 今日の記録' : `＋ ${format(selectedDate, 'M月d日')}の記録`;
+                                    })()}
+                                </Text>
                             </TouchableOpacity>
                         </View>
 
