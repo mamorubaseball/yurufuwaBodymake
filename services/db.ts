@@ -427,6 +427,15 @@ export const initDB = async () => {
                 FOREIGN KEY (exercise_id) REFERENCES Exercises(id)
             );
         `);
+
+        // UserWeights
+        await db.execAsync(`
+            CREATE TABLE IF NOT EXISTS UserWeights (
+                id TEXT PRIMARY KEY NOT NULL,
+                date TEXT NOT NULL UNIQUE,
+                weight REAL NOT NULL
+            );
+        `);
     });
 
     // Seed data if empty
@@ -506,4 +515,99 @@ export const seedDebugData = async () => {
         await db.runAsync("INSERT INTO WorkoutSets (id, daily_record_id, exercise_id, weight, reps, set_order) VALUES (?, ?, ?, ?, ?, ?)", Crypto.randomUUID(), day1Id, deadliftId, 100, 10, 1);
         await db.runAsync("INSERT INTO WorkoutSets (id, daily_record_id, exercise_id, weight, reps, set_order) VALUES (?, ?, ?, ?, ?, ?)", Crypto.randomUUID(), day1Id, deadliftId, 100, 90, 2);
     });
+};
+
+export const saveWeight = async (date: string, weight: number): Promise<boolean> => {
+    try {
+        const id = Crypto.randomUUID();
+        await db.runAsync(
+            `INSERT OR REPLACE INTO UserWeights (id, date, weight) VALUES (?, ?, ?)`,
+            id,
+            date,
+            weight
+        );
+        return true;
+    } catch (e) {
+        console.error("Error saving weight", e);
+        return false;
+    }
+};
+
+export const getLatestWeight = async (): Promise<number | null> => {
+    try {
+        const result = await db.getAllAsync<{ weight: number }>(
+            'SELECT weight FROM UserWeights ORDER BY date DESC LIMIT 1'
+        );
+        return result[0]?.weight || null;
+    } catch (e) {
+        console.error("Error getting latest weight", e);
+        return null;
+    }
+};
+
+export type WeightRecord = {
+    date: string;
+    weight: number;
+};
+
+export const getWeightHistory = async (limit: number = 10): Promise<WeightRecord[]> => {
+    try {
+        return await db.getAllAsync<WeightRecord>(
+            'SELECT date, weight FROM UserWeights ORDER BY date DESC LIMIT ?',
+            [limit]
+        );
+    } catch (e) {
+        console.error("Error getting weight history", e);
+        return [];
+    }
+};
+
+export const getRecentWorkoutsSummary = async (limit: number = 10): Promise<string> => {
+    try {
+        const query = `
+            SELECT 
+                dr.date,
+                e.name as exercise_name,
+                ws.weight,
+                ws.reps
+            FROM DailyRecords dr
+            JOIN WorkoutSets ws ON dr.id = ws.daily_record_id
+            JOIN Exercises e ON ws.exercise_id = e.id
+            ORDER BY dr.date DESC, e.id, ws.set_order ASC
+        `;
+        const result = await db.getAllAsync<{ date: string; exercise_name: string; weight: number; reps: number }>(query);
+        
+        const summaryMap: Record<string, Record<string, string[]>> = {};
+        const targetDates = new Set<string>();
+
+        for (const row of result) {
+            if (!targetDates.has(row.date)) {
+                if (targetDates.size >= limit) continue;
+                targetDates.add(row.date);
+            }
+            if (!summaryMap[row.date]) {
+                summaryMap[row.date] = {};
+            }
+            if (!summaryMap[row.date][row.exercise_name]) {
+                summaryMap[row.date][row.exercise_name] = [];
+            }
+            summaryMap[row.date][row.exercise_name].push(`${row.weight}kg x ${row.reps}回`);
+        }
+
+        const lines: string[] = [];
+        const sortedDates = Array.from(targetDates).sort((a, b) => b.localeCompare(a));
+        
+        for (const date of sortedDates) {
+            lines.push(`・${date}:`);
+            const dayExercises = summaryMap[date];
+            for (const [exercise, sets] of Object.entries(dayExercises)) {
+                lines.push(`  - ${exercise}: ${sets.join(', ')}`);
+            }
+        }
+
+        return lines.join('\n') || 'トレーニング履歴なし';
+    } catch (e) {
+        console.error("Error generating recent workouts summary", e);
+        return 'エラーが発生しました';
+    }
 };
