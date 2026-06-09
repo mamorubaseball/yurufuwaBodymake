@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { format } from 'date-fns';
 import { getDailyWorkout, DailyWorkoutDetail } from '../services/db';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 
 type Props = {
     date: Date;
@@ -14,11 +14,11 @@ export default function DailyWorkoutSummary({ date }: Props) {
     const [isExpanded, setIsExpanded] = useState(false);
     const dateStr = format(date, 'yyyy-MM-dd');
 
-    useFocusEffect(
-        React.useCallback(() => {
-            loadWorkout();
-        }, [dateStr])
-    );
+    useEffect(() => {
+        loadWorkout();
+        const interval = setInterval(loadWorkout, 2000);
+        return () => clearInterval(interval);
+    }, [dateStr]);
 
     const loadWorkout = async () => {
         const data = await getDailyWorkout(dateStr);
